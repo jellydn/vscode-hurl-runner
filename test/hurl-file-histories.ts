@@ -76,8 +76,13 @@ const filler = fc.record({
 	text: fc.string({ unit: commentChar, maxLength: 12 }),
 });
 
-/** A header: a key and a value, which may hold a ``` fence as plain text. */
+/**
+ * A header: a key and a value, which may hold a ``` fence as plain text. A
+ * comment or blank line may come above it (Hurl's `header = lt* key-value lt`),
+ * and then it stays in the header's entry.
+ */
 const header = fc.record({
+	above: fc.option(filler, { nil: null }),
 	key,
 	value: fc.constantFrom("1", "```", "a``` b"),
 });
@@ -109,6 +114,8 @@ const body = fc.oneof(
 		kind: fc.constant("multiline"),
 		lang: fc.constantFrom("", "raw"),
 		lines: fc.array(textLine, { maxLength: 3 }),
+		// The fence may close after text, even text that starts like a comment.
+		close: fc.constantFrom("```", "# x```"),
 	}),
 	fc.record({
 		kind: fc.constant("xml"),
@@ -171,6 +178,12 @@ export interface RenderedHurlFile {
 	lineCount: number;
 	/** The 1-based line of each request's method, in file order. */
 	requestLines: number[];
+	/**
+	 * The 1-based first line of each entry as Hurl's grammar spans it: line 1
+	 * for the first, and the line after the previous entry's last content line
+	 * for the others, so the comment and blank lines above a request are its own.
+	 */
+	entryStartLines: number[];
 }
 
 const keyValue = (k: Key, value: string) =>
@@ -182,7 +195,7 @@ const textLineText = (l: { verb: string; text: string }) =>
 function bodyLines(b: Body, eol: string): string[] {
 	switch (b.kind) {
 		case "multiline":
-			return [`\`\`\`${b.lang}`, ...b.lines.map(textLineText), "```"];
+			return [`\`\`\`${b.lang}`, ...b.lines.map(textLineText), b.close];
 		case "xml": {
 			const text = b.lines.map(textLineText);
 			// CDATA may hold markup such as `</note>`, which is only text there.
@@ -220,15 +233,24 @@ function bodyLines(b: Body, eol: string): string[] {
 export function renderHurlFile(file: HurlFile): RenderedHurlFile {
 	const lines: string[] = [];
 	const requestLines: number[] = [];
+	const entryStartLines: number[] = [];
 	lines.push(...file.prelude.map(fillerLine));
 	for (const [i, e] of file.entries.entries()) {
+		// Entry i starts on the first line after entry i - 1's last content
+		// line: its trailing fillers, or this request line when it has none.
+		entryStartLines.push(
+			i === 0 ? 1 : lines.length - file.entries[i - 1].after.length + 1,
+		);
 		const method =
 			i === 0 && file.httpFirst ? "HTTP" : e.method.name + e.method.more;
 		lines.push(
 			`${e.indent}${method}${e.sep}http://localhost/${e.path}${e.trailing}`,
 		);
 		requestLines.push(lines.length);
-		lines.push(...e.headers.map((h) => keyValue(h.key, h.value)));
+		for (const h of e.headers) {
+			if (h.above) lines.push(fillerLine(h.above));
+			lines.push(keyValue(h.key, h.value));
+		}
 		if (e.body) lines.push(...bodyLines(e.body, file.eol));
 		if (e.response) {
 			lines.push(`HTTP${e.sep}${e.response.status}`);
@@ -259,6 +281,7 @@ export function renderHurlFile(file: HurlFile): RenderedHurlFile {
 		// An empty text is still one (empty) line.
 		lineCount: Math.max(lines.length, 1) + (file.trailingNewline ? 1 : 0),
 		requestLines,
+		entryStartLines,
 	};
 }
 
@@ -303,6 +326,18 @@ export function reachedStates(file: HurlFile): string[] {
 	add(
 		"lines above first request",
 		entries.length > 0 && file.prelude.length > 0,
+	);
+	add(
+		"comment between entries",
+		entries.slice(0, -1).some((e) => e.after.some((f) => f.comment)),
+	);
+	add(
+		"body closes on a line like a comment",
+		entries.some((e) => e.body?.kind === "multiline" && e.body.close !== FENCE),
+	);
+	add(
+		"comment inside an entry",
+		entries.some((e) => e.headers.some((h) => h.above?.comment)),
 	);
 	add(
 		"other method",
@@ -373,6 +408,9 @@ export function reachedStates(file: HurlFile): string[] {
 export const STATES = [
 	"no requests",
 	"lines above first request",
+	"comment between entries",
+	"comment inside an entry",
+	"body closes on a line like a comment",
 	"other method",
 	"HTTP method",
 	"indented request",
@@ -442,6 +480,33 @@ export const constructed = [
 		}),
 	},
 	{
+		name: "comment between the first two entries",
+		enters: ["comment between entries"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				after: [
+					{ comment: false, text: "" },
+					{ comment: true, text: "next" },
+				],
+			})),
+	},
+	{
+		name: "comment above a header",
+		enters: ["comment inside an entry", "method-led header key"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				headers: [
+					{
+						above: { comment: true, text: "token" },
+						key: methodKey,
+						value: "1",
+					},
+				],
+			})),
+	},
+	{
 		name: "QUERY request first",
 		enters: ["other method"],
 		build: (f: HurlFile): HurlFile =>
@@ -477,7 +542,7 @@ export const constructed = [
 		build: (f: HurlFile): HurlFile =>
 			withFirst(f, (e) => ({
 				...e,
-				headers: [{ key: methodKey, value: "1" }],
+				headers: [{ above: null, key: methodKey, value: "1" }],
 			})),
 	},
 	{
@@ -497,6 +562,7 @@ export const constructed = [
 				...e,
 				headers: [
 					{
+						above: null,
 						key: { prefix: "GET", rest: "A", spaceBeforeColon: true },
 						value: "1",
 					},
@@ -509,7 +575,22 @@ export const constructed = [
 		build: (f: HurlFile): HurlFile =>
 			withFirst(f, (e) => ({
 				...e,
-				body: { kind: "multiline", lang: "", lines: deleteLine() },
+				body: {
+					kind: "multiline",
+					lang: "",
+					lines: deleteLine(),
+					close: FENCE,
+				},
+			})),
+	},
+	{
+		name: "body closing on # x```",
+		enters: ["body closes on a line like a comment"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				body: { kind: "multiline", lang: "", lines: [], close: "# x```" },
+				after: [{ comment: false, text: "" }],
 			})),
 	},
 	{
@@ -604,7 +685,7 @@ export const constructed = [
 		build: (f: HurlFile): HurlFile =>
 			withFirst(f, (e) => ({
 				...e,
-				headers: [{ key: methodKey, value: "```" }],
+				headers: [{ above: null, key: methodKey, value: "```" }],
 			})),
 	},
 	{

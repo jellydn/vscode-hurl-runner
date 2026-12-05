@@ -118,5 +118,37 @@
 		"replace": "/^(?:base64|hex),,/",
 		"intent": "Base64 bodies over several lines are not skipped.",
 		"author": "amp"
+	},
+	{
+		"id": "old-span-at-request-line",
+		"source": "src/hurl-entry.ts",
+		"find": "entries.length === 0 ? 1 : lastContentLine + 1",
+		"replace": "entries.length === 0 ? 1 : index + 1",
+		"intent": "The comment and blank lines above request N stay in entry N - 1, the span used before.",
+		"author": "amp"
+	},
+	{
+		"id": "comment-counts-as-content",
+		"source": "src/hurl-entry.ts",
+		"find": "(trimmed !== \"\" && !trimmed.startsWith(\"#\"))",
+		"replace": "trimmed !== \"\"",
+		"intent": "A comment line ends the entry above, so a comment above request N stays in entry N - 1.",
+		"author": "amp"
+	},
+	{
+		"id": "body-lines-not-content",
+		"source": "src/hurl-entry.ts",
+		"find": "body !== \"none\" || (trimmed",
+		"replace": "false || (trimmed",
+		"intent": "A body line that starts with #, such as a closing `# x```, is read as a comment, so it moves to the next entry.",
+		"author": "amp"
+	},
+	{
+		"id": "start-line-is-span-start",
+		"source": "src/hurl-entry.ts",
+		"find": "startLine: entries[index].requestLine",
+		"replace": "startLine: entries[index].startLine",
+		"intent": "startLine reports the first line of the span, not the entry's request line.",
+		"author": "amp"
 	}
 ]

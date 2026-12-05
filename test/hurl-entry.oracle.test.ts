@@ -6,8 +6,8 @@ It owns `src/hurl-entry.ts#findEntryAtLine` and the lens provider's
 `provideCodeLenses`.
 
 ```ts
-findEntryAtLine(file, line).entryNumber // → how many request lines Hurl sees at or above `line` (at least 1)
-findEntryAtLine(file, line) // → startLine: that request's line; endLine: the line before the next request, or the last line
+findEntryAtLine(file, line).entryNumber // → the entry whose span holds `line`; comments above request N are in entry N
+findEntryAtLine(file, line) // → startLine: that entry's request line; endLine: the line before the next entry's span, or the last line
 findEntryAtLine(fileWithoutRequests, line) // → null
 provideCodeLenses(doc) // → "▶ Run" (runHurl) on each request line; "▶▶ Run to end" (runHurlToEnd) on each but the last
 provideCodeLenses(doc) // → also "📝 Manage variables" and "$(file) dev.env" (or "$(file) No Env") on each request line
@@ -37,15 +37,19 @@ queries are not request lines. Nor is any line inside a body: a ``` multiline
 string (opened as a body or after `==`, `!=` or `contains`), an XML document
 up to its root's end tag (CDATA and a start tag over two lines included), or
 a base64 body up to its `;`. A ``` anywhere else, as in a comment, a header
-value or a quoted string, is plain text. The entry span runs from one request
-line to the line before the next; the lines above the first request belong to
-entry 1, as Hurl's grammar puts them before the first request.
+value or a quoted string, is plain text. The entry span starts on the line
+after the previous entry's last content line, as Hurl's grammar reads the
+comment and blank lines (`lt*`) before a request as part of it: those above
+request N are in entry N, but a comment followed by a header, a section or
+`HTTP` is inside the entry above. Every body line is content, even a
+closing `# x```` line. The lines above the first request belong to
+entry 1.
 
 The entry number law: for every Hurl file with at least one request and every
-line from 1 to the file's last line, `entryNumber` is the count of request
-lines at or above that line, or 1 above the first. The entry range law: for
-the same files and lines, `startLine` is that entry's request line and
-`endLine` is the line before the next request line, or the file's last line
+line from 1 to the file's last line, `entryNumber` is the number of the
+entry whose span holds that line. The entry range law: for the same files and
+lines, `startLine` is that entry's request line and `endLine` is the line
+before the next entry's span, or the file's last line
 (lines split on "\n", so a trailing newline adds an empty last line). A file
 with no request gives `null` on every line. The run lens law: the provider
 puts "▶ Run" on each request line with that line's number as its argument,
@@ -58,23 +62,21 @@ gets a lens. The no-throw law: any text and any line number give, without
 throwing, `null` or an entry of three numbers.
 
 The histories are files built from Hurl's grammar: comments (some holding
-```), requests with common, one-letter and uncommon methods and `HTTP` first,
+```) above, between and inside entries, requests with common, one-letter and uncommon methods and `HTTP` first,
 space or tab separators, indented request lines, trailing comments, keys that
 start with a method name, header values with ```, and ```, XML and base64
-bodies whose lines start like a request, `[Captures]`, `[Asserts]` with
+bodies whose lines start like a request (a ``` may close after `# x`), `[Captures]`, `[Asserts]` with
 quoted ``` values and a `body == ```` value, CRLF endings, and an optional
-trailing newline. Rendering records each request line, so the model reads
+trailing newline. Rendering records each request line and each entry's first line, so the
+model reads
 Hurl's answer from the plan; the model fills each line from the span that
 holds it, without production's search. `test/oracle-evidence/
 check-histories-with-hurlfmt.ts` checks 3,000 rendered files against Hurl's
-`hurlfmt` (8.1.0): every one parses, with its requests on exactly the
-recorded lines. The drivers record every line, every lens, and any thrown
+`hurlfmt` (8.1.0): every one parses, with its requests and entry starts on
+exactly the recorded lines. The drivers record every line, every lens, and any thrown
 error; the check compares each with the model.
 
-Limits: Hurl's grammar puts the comment and blank lines above request N
-(N > 1) inside entry N, but these laws keep them in entry N − 1, the span
-the extension has always used; which one the cursor should name is open.
-Line numbers outside 1 to the last line are checked only by the no-throw law.
+Limits: line numbers outside 1 to the last line are checked only by the no-throw law.
 The grammar has no JSON, GraphQL, oneline, hex, or file bodies, no XML
 comments or attributes on one line with text, no sections other than
 `[Captures]` and `[Asserts]`, and no templates in keys. In CRLF files base64
@@ -120,7 +122,7 @@ vi.mock("vscode", () => ({
 }));
 
 const DECISION =
-	"Decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05: a request method is any [A-Z]+ word, as Hurl's grammar says, and the lines above the first request belong to entry 1.";
+	"Decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05: a request method is any [A-Z]+ word, as Hurl's grammar says, the lines above the first request belong to entry 1, and the comment and blank lines above request N belong to entry N, as in Hurl's grammar; startLine stays the entry's request line.";
 const LENS_DECISION =
 	"Decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05: every request line gets the Run, Run to end (all but the last), Manage variables, and environment lenses, each with its current title, command, and tooltip; the environment lens shows the selected file's name, or No Env.";
 const HURL_GRAMMAR =
@@ -151,18 +153,18 @@ interface ExpectedEntry {
 	endLine: number;
 }
 
-// The model: each line's entry, from the request lines the plan records. The
-// entry is the last request line at or above the line, or the first request
-// for the lines above it; it ends one line before the next request line.
-// It builds the spans first, then fills each line from the span that holds it:
-// the first span also reaches up to line 1.
+// The model: each line's entry, from the entry starts the plan records, which
+// the renderer reads off the file's structure as Hurl's grammar spans it. A
+// span ends one line before the next span starts. It fills each line from the
+// span that holds it, without production's search. Its startLine is the
+// entry's request line, which the span may start above.
 function expectedEntries({ rendered }: Plan): (ExpectedEntry | null)[] {
-	const { requestLines, lineCount } = rendered;
+	const { entryStartLines, requestLines, lineCount } = rendered;
 	const byLine: (ExpectedEntry | null)[] = Array(lineCount).fill(null);
-	requestLines.forEach((startLine, i) => {
-		const endLine = (requestLines[i + 1] ?? lineCount + 1) - 1;
-		const from = i === 0 ? 1 : startLine;
-		for (let line = from; line <= endLine; line++)
+	entryStartLines.forEach((spanStart, i) => {
+		const startLine = requestLines[i];
+		const endLine = (entryStartLines[i + 1] ?? lineCount + 1) - 1;
+		for (let line = spanStart; line <= endLine; line++)
 			byLine[line - 1] = { entryNumber: i + 1, startLine, endLine };
 	});
 	return byLine;
@@ -206,7 +208,7 @@ describe("hurl entry lookup", () => {
 		owns: ["src/hurl-entry.ts#findEntryAtLine"],
 		law: {
 			statement:
-				"For every Hurl file with at least one request and every line from 1 to its last line, findEntryAtLine(content, line).entryNumber is the number of request lines at or above that line, or 1 above the first request; for a file with no request it is null.",
+				"For every Hurl file with at least one request and every line from 1 to its last line, findEntryAtLine(content, line).entryNumber is the number of the entry whose span holds that line, where entry N's span starts on the line after entry N - 1's last content line (line 1 for entry 1); for a file with no request it is null.",
 			authority: `${HURL_GRAMMAR}; README.md "Execute single entries"; the number goes to hurl --from-entry/--to-entry (src/index.ts runHurl). ${DECISION}`,
 			limits:
 				"Only lines 1 to the last line. Files from the grammar in hurl-file-histories.ts: no JSON, GraphQL, oneline, hex, or file bodies, and no sections other than [Captures] and [Asserts].",
@@ -254,6 +256,25 @@ describe("hurl entry lookup", () => {
 					);
 				},
 			},
+			{
+				name: "a comment above request 2 kept in entry 1",
+				law: "entry number",
+				history: { constructed: "comment between the first two entries" },
+				corrupt: (trace, plan) => {
+					const comment = plan.rendered.entryStartLines[1] + 1;
+					return trace.map((o) =>
+						o.checkpoint === `line ${comment}` && o.value
+							? {
+									...o,
+									value: {
+										...(o.value as ExpectedEntry),
+										entryNumber: 1,
+									},
+								}
+							: o,
+					);
+				},
+			},
 		],
 	});
 
@@ -262,10 +283,10 @@ describe("hurl entry lookup", () => {
 		owns: ["src/hurl-entry.ts#findEntryAtLine"],
 		law: {
 			statement:
-				"For every Hurl file with at least one request and every line from 1 to its last line, findEntryAtLine(content, line) has startLine at that entry's request line and endLine at the line before the next request line, or at the file's last line for the last entry.",
+				"For every Hurl file with at least one request and every line from 1 to its last line, findEntryAtLine(content, line) has startLine at that entry's request line and endLine at the line before the next entry's span, or at the file's last line for the last entry.",
 			authority: `${HURL_GRAMMAR}. ${DECISION}`,
 			limits:
-				'Lines are counted by splitting on "\\n", so a trailing newline adds an empty last line. The Hurl grammar puts the comment and blank lines above request N (N > 1) in entry N; this law keeps them in entry N - 1, which is open. Same grammar limits as the entry number law.',
+				'Lines are counted by splitting on "\\n", so a trailing newline adds an empty last line. Same grammar limits as the entry number law.',
 		},
 		histories,
 		resolve,

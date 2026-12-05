@@ -34,17 +34,25 @@ function xmlDepthChange(line: string): number {
 }
 
 /**
- * The 1-based lines where Hurl's requests start. Lines inside a ``` multiline
- * string, an XML body (including CDATA), or a base64 or hex body never start
- * a request.
+ * Each Hurl entry's request line and first line, 1-based. Lines inside a ```
+ * multiline string, an XML body (including CDATA), or a base64 or hex body
+ * never start a request. As in Hurl's grammar, an entry starts on the line
+ * after the previous entry's last content line, so the comment and blank
+ * lines above a request are its own; the first entry starts on line 1.
  */
-export function findRequestLines(content: string): number[] {
-	const requestLines: number[] = [];
+function scanEntries(
+	content: string,
+): { requestLine: number; startLine: number }[] {
+	const entries: { requestLine: number; startLine: number }[] = [];
 	let body: Body = "none";
 	let depth = 0;
 	let openTag = "";
+	let lastContentLine = 0;
 	content.split("\n").forEach((line, index) => {
 		const trimmed = line.trim();
+		const startLine = entries.length === 0 ? 1 : lastContentLine + 1;
+		if (body !== "none" || (trimmed !== "" && !trimmed.startsWith("#")))
+			lastContentLine = index + 1;
 		switch (body) {
 			case "multiline":
 				if (line.includes(FENCE)) body = "none";
@@ -63,7 +71,7 @@ export function findRequestLines(content: string): number[] {
 				break;
 			case "none":
 				if (REQUEST_LINE.test(line)) {
-					requestLines.push(index + 1);
+					entries.push({ requestLine: index + 1, startLine });
 				} else if (MULTILINE_START.test(line)) {
 					// Hurl rejects a multiline string that closes on its opening line.
 					body = "multiline";
@@ -88,27 +96,32 @@ export function findRequestLines(content: string): number[] {
 		depth += xmlDepthChange(text.slice(0, text.length - openTag.length));
 		if (depth <= 0 && !openTag) body = "none";
 	});
-	return requestLines;
+	return entries;
+}
+
+/** The 1-based lines where Hurl's requests start. */
+export function findRequestLines(content: string): number[] {
+	return scanEntries(content).map((entry) => entry.requestLine);
 }
 
 export function findEntryAtLine(
 	content: string,
 	line: number,
 ): HurlEntry | null {
-	const requestLines = findRequestLines(content);
-	if (requestLines.length === 0) {
+	const entries = scanEntries(content);
+	if (entries.length === 0) {
 		return null;
 	}
 
-	// Lines above the first request belong to entry 1, as in Hurl's grammar.
+	// A line before 1 (or NaN) falls in entry 1, like the lines above it.
 	const index = Math.max(
 		0,
-		requestLines.filter((start) => start <= line).length - 1,
+		entries.filter((entry) => entry.startLine <= line).length - 1,
 	);
-	const nextStart = requestLines[index + 1];
+	const next = entries[index + 1];
 	return {
-		startLine: requestLines[index],
-		endLine: nextStart ? nextStart - 1 : content.split("\n").length,
+		startLine: entries[index].requestLine,
+		endLine: next ? next.startLine - 1 : content.split("\n").length,
 		entryNumber: index + 1,
 	};
 }
