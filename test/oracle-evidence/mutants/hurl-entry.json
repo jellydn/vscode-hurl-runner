@@ -1,0 +1,122 @@
+[
+	{
+		"id": "http-status-is-request",
+		"source": "src/hurl-entry.ts",
+		"find": "(?!HTTP[ \\t]+(?:\\d+|\\*)[ \\t]*(?:#.*)?\\r?$)[A-Z]+",
+		"replace": "[A-Z]+",
+		"intent": "An `HTTP 200` status line counts as a request line.",
+		"author": "amp"
+	},
+	{
+		"id": "http-method-excluded",
+		"source": "src/hurl-entry.ts",
+		"find": "(?!HTTP[ \\t]+(?:\\d+|\\*)[ \\t]*(?:#.*)?\\r?$)",
+		"replace": "(?!HTTP\\s)",
+		"intent": "A request whose method is `HTTP` is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "lowercase-method",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]",
+		"replace": "[A-Za-z]+[ \\t]+[^\\s:]",
+		"intent": "A lowercase word, as in an assert, counts as a method.",
+		"author": "amp"
+	},
+	{
+		"id": "methods-of-two-or-more",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]",
+		"replace": "[A-Z]{2,}[ \\t]+[^\\s:]",
+		"intent": "A one-letter method such as `A` is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "space-only-separator",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]",
+		"replace": "[A-Z]+ +[^\\s:]",
+		"intent": "A tab after the method is not a separator.",
+		"author": "amp"
+	},
+	{
+		"id": "key-with-space-before-colon",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]/",
+		"replace": "[A-Z]+[ \\t]+\\S/",
+		"intent": "A key written `GETA : 1` counts as a request line.",
+		"author": "amp"
+	},
+	{
+		"id": "no-indented-requests",
+		"source": "src/hurl-entry.ts",
+		"find": "/^\\s*(?!HTTP",
+		"replace": "/^(?!HTTP",
+		"intent": "An indented request line is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "fixed-method-list",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]",
+		"replace": "(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)[ \\t]+[^\\s:]",
+		"intent": "Only the usual methods start a request, as the old list did.",
+		"author": "amp"
+	},
+	{
+		"id": "case-insensitive",
+		"source": "src/hurl-entry.ts",
+		"find": "[^\\s:]/;",
+		"replace": "[^\\s:]/i;",
+		"intent": "Methods match without regard to case.",
+		"author": "amp"
+	},
+	{
+		"id": "fence-anywhere",
+		"source": "src/hurl-entry.ts",
+		"find": "/^\\s*```|^[^#]*\\s(?:==|!=|contains)\\s+```/;",
+		"replace": "/```/;",
+		"intent": "Any ``` opens a multiline string, as the reviewed code did.",
+		"author": "amp"
+	},
+	{
+		"id": "no-predicate-multiline",
+		"source": "src/hurl-entry.ts",
+		"find": "|^[^#]*\\s(?:==|!=|contains)\\s+```/;",
+		"replace": "/;",
+		"intent": "An assert's `body == ```` value is not a multiline string.",
+		"author": "amp"
+	},
+	{
+		"id": "no-xml-bodies",
+		"source": "src/hurl-entry.ts",
+		"find": "} else if (trimmed.startsWith(\"<\")) {",
+		"replace": "} else if (trimmed.startsWith(\"<<<\")) {",
+		"intent": "XML bodies are not skipped.",
+		"author": "amp"
+	},
+	{
+		"id": "no-cdata",
+		"source": "src/hurl-entry.ts",
+		"find": "const cdata = line.lastIndexOf(\"<![CDATA[\");",
+		"replace": "const cdata = -1;",
+		"intent": "CDATA content in an XML body is not skipped.",
+		"author": "amp"
+	},
+	{
+		"id": "no-split-tags",
+		"source": "src/hurl-entry.ts",
+		"find": "openTag = UNCLOSED_TAG.exec(text)?.[0] ?? \"\";",
+		"replace": "openTag = \"\";",
+		"intent": "An XML start tag over two lines ends the body early.",
+		"author": "amp"
+	},
+	{
+		"id": "no-base64-bodies",
+		"source": "src/hurl-entry.ts",
+		"find": "/^(?:base64|hex),/",
+		"replace": "/^(?:base64|hex),,/",
+		"intent": "Base64 bodies over several lines are not skipped.",
+		"author": "amp"
+	}
+]
