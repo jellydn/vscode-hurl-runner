@@ -1,7 +1,8 @@
 // The history grammar for the entry-lookup oracle: Hurl files built from the
 // parts of Hurl's grammar (hurl.dev/docs/grammar.html), each rendered with the
-// lines where its requests start. It registers no tests, so a probe can import
-// it to check the rendered files against Hurl's own parser.
+// lines where its requests start, with the states the laws need and the
+// constructed and fixed histories that enter them. It registers no tests, so
+// a probe can import it to check the rendered files against Hurl's parser.
 import fc from "fast-check";
 
 // Hurl's `method` is `[A-Z]+` (hurl.dev/docs/request.html: "Other methods can
@@ -160,7 +161,8 @@ export const hurlFile = fc.record({
 export type HurlFile =
 	typeof hurlFile extends fc.Arbitrary<infer T> ? T : never;
 type Key = HurlFile["entries"][number]["headers"][number]["key"];
-type Body = NonNullable<HurlFile["entries"][number]["body"]>;
+type Entry = HurlFile["entries"][number];
+type Body = NonNullable<Entry["body"]>;
 type Filler = HurlFile["prelude"][number];
 
 /** The file's text, its line count as an editor counts lines, and where each request starts. */
@@ -259,3 +261,413 @@ export function renderHurlFile(file: HurlFile): RenderedHurlFile {
 		requestLines,
 	};
 }
+
+// The states the entry-lookup laws need, and the histories that enter them.
+
+// The nine methods hurl.dev/docs/request.html calls usual; any other is the
+// "other method" its note allows.
+const USUAL_METHODS = new Set([
+	"GET",
+	"HEAD",
+	"POST",
+	"PUT",
+	"DELETE",
+	"CONNECT",
+	"OPTIONS",
+	"TRACE",
+	"PATCH",
+]);
+
+const FENCE = "```";
+const verbLed = (l: { verb: string; text: string }) =>
+	l.verb !== "" && l.text.trim() !== "";
+const bodyText = (e: Entry) =>
+	e.body && e.body.kind !== "base64" ? e.body.lines : [];
+
+// Reach is read off the file: which parts of the grammar it has.
+export function reachedStates(file: HurlFile): string[] {
+	const states: string[] = [];
+	const entries = file.entries;
+	const keys = entries.flatMap((e) => [
+		...e.headers.map((h) => h.key),
+		...(e.response?.captures ?? []),
+	]);
+	const asserts = entries.flatMap((e) => e.response?.asserts ?? []);
+	const comments = [...file.prelude, ...entries.flatMap((e) => e.after)].filter(
+		(f) => f.comment,
+	);
+	const add = (state: string, entered: boolean) => {
+		if (entered) states.push(state);
+	};
+	add("no requests", entries.length === 0);
+	add(
+		"lines above first request",
+		entries.length > 0 && file.prelude.length > 0,
+	);
+	add(
+		"other method",
+		entries.some((e) => !USUAL_METHODS.has(e.method.name + e.method.more)),
+	);
+	add("HTTP method", entries.length > 0 && file.httpFirst);
+	add(
+		"indented request",
+		entries.some((e) => e.indent !== ""),
+	);
+	add(
+		"tab separator",
+		entries.some((e) => e.sep.includes("\t")),
+	);
+	add(
+		"method-led header key",
+		entries.some((e) => e.headers.some((h) => h.key.prefix !== "")),
+	);
+	add(
+		"method-led capture key",
+		entries.some((e) => e.response?.captures.some((c) => c.prefix !== "")),
+	);
+	add(
+		"capitals key with space before colon",
+		keys.some((k) => k.spaceBeforeColon && /^[A-Z]+$/.test(k.prefix + k.rest)),
+	);
+	add(
+		"method-led body line",
+		entries.some(
+			(e) => e.body?.kind === "multiline" && e.body.lines.some(verbLed),
+		),
+	);
+	add(
+		"method-led line in xml body",
+		entries.some((e) => e.body?.kind === "xml" && bodyText(e).some(verbLed)),
+	);
+	add(
+		"base64 line like a request",
+		entries.some(
+			(e) =>
+				e.body?.kind === "base64" &&
+				file.eol === "\n" &&
+				e.body.lines.some((l) => l.length > 1 && l[0] !== "R0VU"),
+		),
+	);
+	add("crlf", file.eol === "\r\n" && entries.length > 0);
+	add(
+		"lowercase assert line",
+		asserts.some((a) => a.query !== "multiline"),
+	);
+	add(
+		"method-led line in assert value",
+		asserts.some((a) => a.query === "multiline" && a.lines.some(verbLed)),
+	);
+	add(
+		"fence outside a multiline",
+		comments.some((f) => f.text.includes(FENCE)) ||
+			entries.some(
+				(e) =>
+					e.trailing.includes(FENCE) ||
+					e.headers.some((h) => h.value.includes(FENCE)),
+			) ||
+			asserts.some((a) => a.query.includes(FENCE)),
+	);
+	return states;
+}
+
+export const STATES = [
+	"no requests",
+	"lines above first request",
+	"other method",
+	"HTTP method",
+	"indented request",
+	"tab separator",
+	"method-led header key",
+	"method-led capture key",
+	"capitals key with space before colon",
+	"method-led body line",
+	"method-led line in xml body",
+	"base64 line like a request",
+	"crlf",
+	"lowercase assert line",
+	"method-led line in assert value",
+	"fence outside a multiline",
+];
+
+// Each constructed history keeps the generated file and adds the one part its
+// state needs, with at least two requests so a miscounted line shifts a later
+// entry. Every value it writes is one the arbitrary can generate.
+const request = (name: Entry["method"]["name"], path: string): Entry => ({
+	indent: "",
+	method: { name, more: "" },
+	sep: " ",
+	path,
+	trailing: "",
+	headers: [],
+	body: null,
+	response: null,
+	after: [{ comment: false, text: "" }],
+});
+const atLeastTwo = (file: HurlFile): Entry[] => {
+	const entries = [...file.entries];
+	while (entries.length < 2) entries.push(request("GET", "b"));
+	return entries;
+};
+export const withFirst = (
+	file: HurlFile,
+	change: (e: Entry) => Entry,
+): HurlFile => {
+	const [first, ...rest] = atLeastTwo(file);
+	return { ...file, entries: [change(first), ...rest] };
+};
+export const methodKey = {
+	prefix: "POST",
+	rest: "_ID",
+	spaceBeforeColon: false,
+} as const;
+const deleteLine = (): { verb: "DELETE"; text: string }[] => [
+	{ verb: "DELETE", text: "FROM users;" },
+];
+
+export const constructed = [
+	{
+		name: "no requests",
+		enters: ["no requests"],
+		build: (f: HurlFile): HurlFile => ({ ...f, entries: [] }),
+	},
+	{
+		name: "comment above the first request",
+		enters: ["lines above first request"],
+		build: (f: HurlFile): HurlFile => ({
+			...withFirst(f, (e) => e),
+			prelude: [
+				{ comment: true, text: "setup" },
+				{ comment: false, text: "" },
+			],
+		}),
+	},
+	{
+		name: "QUERY request first",
+		enters: ["other method"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({ ...e, method: { name: "QUERY", more: "" } })),
+	},
+	{
+		name: "HTTP request first",
+		enters: ["HTTP method"],
+		build: (f: HurlFile): HurlFile => ({
+			...withFirst(f, (e) => e),
+			httpFirst: true,
+		}),
+	},
+	{
+		name: "indented request first",
+		enters: ["indented request"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({ ...e, indent: "  " })),
+	},
+	{
+		name: "tab after the method and in the status line",
+		enters: ["tab separator"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				sep: "\t",
+				response: { status: 200, captures: [], asserts: [] },
+			})),
+	},
+	{
+		name: "POST_ID header key",
+		enters: ["method-led header key"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				headers: [{ key: methodKey, value: "1" }],
+			})),
+	},
+	{
+		name: "POST_ID capture key",
+		enters: ["method-led capture key"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				response: { status: 201, captures: [methodKey], asserts: [] },
+			})),
+	},
+	{
+		name: "GETA : 1 header",
+		enters: ["capitals key with space before colon", "method-led header key"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				headers: [
+					{
+						key: { prefix: "GET", rest: "A", spaceBeforeColon: true },
+						value: "1",
+					},
+				],
+			})),
+	},
+	{
+		name: "DELETE line in a body",
+		enters: ["method-led body line"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				body: { kind: "multiline", lang: "", lines: deleteLine() },
+			})),
+	},
+	{
+		name: "DELETE line in an XML body",
+		enters: ["method-led line in xml body"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				body: {
+					kind: "xml",
+					prolog: true,
+					splitTag: true,
+					child: "after",
+					cdata: "none",
+					lines: deleteLine(),
+				},
+			})),
+	},
+	{
+		name: "DELETE line in XML CDATA",
+		enters: ["method-led line in xml body"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				body: {
+					kind: "xml",
+					prolog: false,
+					splitTag: false,
+					child: "before",
+					cdata: "closes with root",
+					lines: deleteLine(),
+				},
+			})),
+	},
+	{
+		name: "QUJD REVG base64 line",
+		enters: ["base64 line like a request"],
+		build: (f: HurlFile): HurlFile => ({
+			...withFirst(f, (e) => ({
+				...e,
+				body: { kind: "base64", lines: [["QUJD", "REVG"], ["UE9T"]] },
+			})),
+			eol: "\n",
+		}),
+	},
+	{
+		name: "CRLF line endings",
+		enters: ["crlf"],
+		build: (f: HurlFile): HurlFile => ({
+			...withFirst(f, (e) => e),
+			eol: "\r\n",
+		}),
+	},
+	{
+		name: "jsonpath assert",
+		enters: ["lowercase assert line"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				response: {
+					status: 200,
+					captures: [],
+					asserts: [{ query: 'jsonpath "$.id" exists', lines: [] }],
+				},
+			})),
+	},
+	{
+		name: "DELETE line in an assert's multiline value",
+		enters: ["method-led line in assert value"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				response: {
+					status: 200,
+					captures: [],
+					asserts: [{ query: "multiline", lines: deleteLine() }],
+				},
+			})),
+	},
+	{
+		name: "``` in a comment",
+		enters: ["fence outside a multiline"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				after: [{ comment: true, text: "see ``` x" }],
+			})),
+	},
+	{
+		name: "``` in a header value",
+		enters: ["fence outside a multiline", "method-led header key"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				headers: [{ key: methodKey, value: "```" }],
+			})),
+	},
+	{
+		name: "``` in a quoted assert value",
+		enters: ["fence outside a multiline", "lowercase assert line"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				response: {
+					status: 200,
+					captures: [],
+					asserts: [{ query: 'body contains "```"', lines: [] }],
+				},
+			})),
+	},
+	{
+		name: "``` in a comment after the request line",
+		enters: ["fence outside a multiline"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({ ...e, trailing: " # see ``` docs" })),
+	},
+];
+
+const file = (entries: Entry[]): HurlFile => ({
+	eol: "\n",
+	prelude: [],
+	entries,
+	httpFirst: false,
+	trailingNewline: true,
+});
+
+// Regressions shown end to end against Hurl 8.1.0. With the cursor on the
+// last GET, Hurl was sent PURGE /c; with POST_ID set, DELETE /a/7. A ``` in
+// a comment once hid every request after it.
+export const fixed = [
+	{
+		name: "PURGE runs instead of the GET below it",
+		history: file([
+			request("GET", "a"),
+			request("PURGE", "c"),
+			request("GET", "b"),
+		]),
+	},
+	{
+		name: "DELETE runs instead of the GET after a POST_ID capture",
+		history: file([
+			{
+				...request("POST", "a"),
+				response: { status: 201, captures: [methodKey], asserts: [] },
+			},
+			request("GET", "a"),
+			request("DELETE", "a"),
+		]),
+	},
+	{
+		name: "a ``` comment hides the requests after it",
+		history: file([
+			{
+				...request("GET", "a"),
+				after: [{ comment: true, text: "wrap ``` x" }],
+			},
+			request("GET", "b"),
+			request("GET", "c"),
+		]),
+	},
+];

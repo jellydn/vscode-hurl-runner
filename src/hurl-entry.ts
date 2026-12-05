@@ -62,10 +62,10 @@ export function findRequestLines(content: string): number[] {
 			case "xml":
 				break;
 			case "none":
-				// Hurl rejects a multiline string that closes on its opening line.
 				if (REQUEST_LINE.test(line)) {
 					requestLines.push(index + 1);
 				} else if (MULTILINE_START.test(line)) {
+					// Hurl rejects a multiline string that closes on its opening line.
 					body = "multiline";
 				} else if (/^(?:base64|hex),/.test(trimmed)) {
 					if (!trimmed.includes(";")) body = "bytes";
