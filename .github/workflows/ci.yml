@@ -109,9 +109,13 @@ jobs:
         uses: pnpm/action-setup@v6.1.1
         with:
           version: 12.25.1
-          # On Windows the self-updated pnpm shim points to a missing path,
-          # so `nci` fails; the standalone pnpm binary avoids that update.
-          standalone: ${{ runner.os == 'Windows' }}
+
+      # On Windows, pnpm's self-update leaves the PNPM_HOME shims pointing to a
+      # missing path ("Detected a pnpm v10 installation layout at PNPM_HOME"),
+      # so `nci` fails; pnpm's own bins are in PNPM_HOME\bin.
+      - name: Put pnpm's bin directory on PATH
+        if: runner.os == 'Windows'
+        run: Add-Content -Path $env:GITHUB_PATH -Value "$env:PNPM_HOME\bin"
 
       - name: Set node version to ${{ matrix.node }}
         uses: actions/setup-node@v7.1.0
