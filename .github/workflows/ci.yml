@@ -109,6 +109,9 @@ jobs:
         uses: pnpm/action-setup@v6.1.1
         with:
           version: 12.25.1
+          # On Windows the self-updated pnpm shim points to a missing path,
+          # so `nci` fails; the standalone pnpm binary avoids that update.
+          standalone: ${{ runner.os == 'Windows' }}
 
       - name: Set node version to ${{ matrix.node }}
         uses: actions/setup-node@v7.1.0
