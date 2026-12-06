@@ -1,0 +1,234 @@
+[
+	{
+		"id": "http-status-is-request",
+		"source": "src/hurl-entry.ts",
+		"find": "(?!HTTP[ \\t]+(?:\\d+|\\*)[ \\t]*(?:#.*)?\\r?$)[A-Z]+",
+		"replace": "[A-Z]+",
+		"intent": "An `HTTP 200` status line counts as a request line.",
+		"author": "amp"
+	},
+	{
+		"id": "http-method-excluded",
+		"source": "src/hurl-entry.ts",
+		"find": "(?!HTTP[ \\t]+(?:\\d+|\\*)[ \\t]*(?:#.*)?\\r?$)",
+		"replace": "(?!HTTP\\s)",
+		"intent": "A request whose method is `HTTP` is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "lowercase-method",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]",
+		"replace": "[A-Za-z]+[ \\t]+[^\\s:]",
+		"intent": "A lowercase word, as in an assert, counts as a method.",
+		"author": "amp"
+	},
+	{
+		"id": "methods-of-two-or-more",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]",
+		"replace": "[A-Z]{2,}[ \\t]+[^\\s:]",
+		"intent": "A one-letter method such as `A` is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "space-only-separator",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]",
+		"replace": "[A-Z]+ +[^\\s:]",
+		"intent": "A tab after the method is not a separator.",
+		"author": "amp"
+	},
+	{
+		"id": "key-with-space-before-colon",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]/",
+		"replace": "[A-Z]+[ \\t]+\\S/",
+		"intent": "A key written `GETA : 1` counts as a request line.",
+		"author": "amp"
+	},
+	{
+		"id": "no-indented-requests",
+		"source": "src/hurl-entry.ts",
+		"find": "/^\\s*(?!HTTP",
+		"replace": "/^(?!HTTP",
+		"intent": "An indented request line is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "fixed-method-list",
+		"source": "src/hurl-entry.ts",
+		"find": "[A-Z]+[ \\t]+[^\\s:]",
+		"replace": "(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)[ \\t]+[^\\s:]",
+		"intent": "Only the usual methods start a request, as the old list did.",
+		"author": "amp"
+	},
+	{
+		"id": "case-insensitive",
+		"source": "src/hurl-entry.ts",
+		"find": "[^\\s:]/;",
+		"replace": "[^\\s:]/i;",
+		"intent": "Methods match without regard to case.",
+		"author": "amp"
+	},
+	{
+		"id": "no-xml-bodies",
+		"source": "src/hurl-entry.ts",
+		"find": "} else if (trimmed.startsWith(\"<\")) {",
+		"replace": "} else if (trimmed.startsWith(\"<<<\")) {",
+		"intent": "XML bodies are not skipped.",
+		"author": "amp"
+	},
+	{
+		"id": "no-split-tags",
+		"source": "src/hurl-entry.ts",
+		"find": "openTag = UNCLOSED_TAG.exec(text)?.[0] ?? \"\";",
+		"replace": "openTag = \"\";",
+		"intent": "An XML start tag over two lines ends the body early.",
+		"author": "amp"
+	},
+	{
+		"id": "no-base64-bodies",
+		"source": "src/hurl-entry.ts",
+		"find": "/^(?:base64|hex),/",
+		"replace": "/^(?:base64|hex),,/",
+		"intent": "Base64 bodies over several lines are not skipped.",
+		"author": "amp"
+	},
+	{
+		"id": "old-span-at-request-line",
+		"source": "src/hurl-entry.ts",
+		"find": "entries.length === 0 ? 1 : lastContentLine + 1",
+		"replace": "entries.length === 0 ? 1 : index + 1",
+		"intent": "The comment and blank lines above request N stay in entry N - 1, the span used before.",
+		"author": "amp"
+	},
+	{
+		"id": "comment-counts-as-content",
+		"source": "src/hurl-entry.ts",
+		"find": "(trimmed !== \"\" && !trimmed.startsWith(\"#\"))",
+		"replace": "trimmed !== \"\"",
+		"intent": "A comment line ends the entry above, so a comment above request N stays in entry N - 1.",
+		"author": "amp"
+	},
+	{
+		"id": "body-lines-not-content",
+		"source": "src/hurl-entry.ts",
+		"find": "body !== \"none\" || (trimmed",
+		"replace": "false || (trimmed",
+		"intent": "A body line that starts with #, such as a closing `# x```, is read as a comment, so it moves to the next entry.",
+		"author": "amp"
+	},
+	{
+		"id": "start-line-is-span-start",
+		"source": "src/hurl-entry.ts",
+		"find": "startLine: entries[index].requestLine",
+		"replace": "startLine: entries[index].startLine",
+		"intent": "startLine reports the first line of the span, not the entry's request line.",
+		"author": "amp"
+	},
+	{
+		"id": "fence-anywhere",
+		"source": "src/hurl-entry.ts",
+		"find": "trimmed.startsWith(FENCE) || value?.[1] === FENCE",
+		"replace": "line.includes(FENCE)",
+		"intent": "A ``` anywhere, as in a header value or comment, opens a multiline string.",
+		"author": "amp"
+	},
+	{
+		"id": "no-predicate-multiline",
+		"source": "src/hurl-entry.ts",
+		"find": "trimmed.startsWith(FENCE) || value?.[1] === FENCE",
+		"replace": "trimmed.startsWith(FENCE)",
+		"intent": "A ``` value after an assert predicate is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "predicates-outside-asserts",
+		"source": "src/hurl-entry.ts",
+		"find": "const value = inAsserts\n\t\t\t\t\t?",
+		"replace": "const value = true\n\t\t\t\t\t?",
+		"intent": "A header value such as `a == ``` ` reads as a predicate value.",
+		"author": "amp"
+	},
+	{
+		"id": "quotes-kept",
+		"source": "src/hurl-entry.ts",
+		"find": "line.replace(QUOTED, \"\").split",
+		"replace": "line.split",
+		"intent": "A ``` or # inside a quoted query string decides the predicate value.",
+		"author": "amp"
+	},
+	{
+		"id": "comment-cut-kept",
+		"source": "src/hurl-entry.ts",
+		"find": ".split(\"#\")[0])",
+		"replace": ".split(\"\\u0000\")[0])",
+		"intent": "A predicate after a # comment still opens a value.",
+		"author": "amp"
+	},
+	{
+		"id": "few-predicates",
+		"source": "src/hurl-entry.ts",
+		"find": "(?:==|!=|contains|includes|startsWith|endsWith)",
+		"replace": "(?:==|!=|contains)",
+		"intent": "A value after includes, startsWith or endsWith is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "no-predicate-bytes",
+		"source": "src/hurl-entry.ts",
+		"find": "} else if (value) {\n\t\t\t\t\tif (!value[2].includes(\";\")) body = \"bytes\";",
+		"replace": "} else if (value) {\n\t\t\t\t\tif (false) body = \"bytes\";",
+		"intent": "A base64 predicate value over lines is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "predicate-bytes-ignore-same-line-end",
+		"source": "src/hurl-entry.ts",
+		"find": "if (!value[2].includes(\";\")) body",
+		"replace": "if (true) body",
+		"intent": "A one-line base64 predicate value hides the lines after it.",
+		"author": "amp"
+	},
+	{
+		"id": "unquoted-xml-tag",
+		"source": "src/hurl-entry.ts",
+		"find": "(?:[^>\"']|\"[^\"]*\"|'[^']*')*?(\\/?)>/g",
+		"replace": "[^>]*?(\\/?)>/g",
+		"intent": "A quoted > ends an XML tag.",
+		"author": "amp"
+	},
+	{
+		"id": "unquoted-split-tag",
+		"source": "src/hurl-entry.ts",
+		"find": "/<(?:[^>\"']|\"[^\"]*\"|'[^']*')*(?:\"[^\"]*|'[^']*)?$/",
+		"replace": "/<[^>]*$/",
+		"intent": "A quoted > ends a tag that runs over lines.",
+		"author": "amp"
+	},
+	{
+		"id": "no-xml-comment-over-lines",
+		"source": "src/hurl-entry.ts",
+		"find": "/<!--|<!\\[CDATA\\[/",
+		"replace": "/<!\\[CDATA\\[/",
+		"intent": "An XML comment over lines is read as markup.",
+		"author": "amp"
+	},
+	{
+		"id": "no-cdata",
+		"source": "src/hurl-entry.ts",
+		"find": "/<!--|<!\\[CDATA\\[/",
+		"replace": "/<!--/",
+		"intent": "CDATA over lines is read as markup.",
+		"author": "amp"
+	},
+	{
+		"id": "asserts-never-end",
+		"source": "src/hurl-entry.ts",
+		"find": "startLine });\n\t\t\t\t\tinAsserts = false;",
+		"replace": "startLine });\n\t\t\t\t\tinAsserts = inAsserts;",
+		"intent": "A new request does not leave the [Asserts] section.",
+		"author": "amp"
+	}
+]
