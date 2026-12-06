@@ -10,24 +10,28 @@ export interface HurlEntry {
 // a status line, though `HTTP http://…` is a request.
 const REQUEST_LINE =
 	/^\s*(?!HTTP[ \t]+(?:\d+|\*)[ \t]*(?:#.*)?\r?$)[A-Z]+[ \t]+[^\s:]/;
-// Hurl opens a multiline string only as a body or as a predicate value; a
-// ``` elsewhere (a comment, a header value, a quoted string) is plain text.
-const MULTILINE_START = /^\s*```|^[^#]*\s(?:==|!=|contains)\s+```/;
 const FENCE = "```";
-// XML tags, after comments, CDATA and `<?…?>` are removed.
+// Besides a body, only an assert's predicate value opens a ``` multiline
+// string or a base64 or hex value that may run over lines. A ``` or `base64,`
+// elsewhere (a header value, a quoted string, a comment) is plain text.
+const PREDICATE_VALUE =
+	/\s(?:==|!=|contains|includes|startsWith|endsWith)\s+(```|base64,|hex,)(.*)/;
+const QUOTED = /"(?:[^"\\]|\\.)*"/g;
+// XML tags, after comments, CDATA and `<?…?>` are removed. A quoted `>` in
+// an attribute does not end a tag.
 const XML_IGNORED = /<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>/g;
-const XML_TAG = /<(\/?)[A-Za-z_][^>]*?(\/?)>/g;
+const XML_TAG = /<(\/?)[A-Za-z_](?:[^>"']|"[^"]*"|'[^']*')*?(\/?)>/g;
 // The start of a tag that continues on the next line.
-const UNCLOSED_TAG = /<[^>]*$/;
+const UNCLOSED_TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*(?:"[^"]*|'[^']*)?$/;
+// A comment or CDATA section left open at the end of an XML line.
+const XML_TEXT_OPEN = /<!--|<!\[CDATA\[/;
 
-type Body = "none" | "multiline" | "xml" | "cdata" | "bytes";
+type Body = "none" | "multiline" | "xml" | "xml text" | "bytes";
 
 /** How the open XML element count changes on a line outside CDATA. */
 function xmlDepthChange(line: string): number {
 	let change = 0;
-	for (const [, closing, selfClosing] of line
-		.replace(XML_IGNORED, "")
-		.matchAll(XML_TAG))
+	for (const [, closing, selfClosing] of line.matchAll(XML_TAG))
 		if (closing) change--;
 		else if (!selfClosing) change++;
 	return change;
@@ -35,8 +39,8 @@ function xmlDepthChange(line: string): number {
 
 /**
  * Each Hurl entry's request line and first line, 1-based. Lines inside a ```
- * multiline string, an XML body (including CDATA), or a base64 or hex body
- * never start a request. As in Hurl's grammar, an entry starts on the line
+ * multiline string, an XML body (including comments and CDATA), or a base64
+ * or hex value never start a request. As in Hurl's grammar, an entry starts on the line
  * after the previous entry's last content line, so the comment and blank
  * lines above a request are its own; the first entry starts on line 1.
  */
@@ -47,6 +51,8 @@ function scanEntries(
 	let body: Body = "none";
 	let depth = 0;
 	let openTag = "";
+	let textEnd = "";
+	let inAsserts = false;
 	let lastContentLine = 0;
 	content.split("\n").forEach((line, index) => {
 		const trimmed = line.trim();
@@ -60,21 +66,29 @@ function scanEntries(
 			case "bytes":
 				if (line.includes(";")) body = "none";
 				return;
-			case "cdata": {
-				const end = line.indexOf("]]>");
+			case "xml text": {
+				const end = line.indexOf(textEnd);
 				if (end === -1) return;
 				body = "xml";
-				line = line.slice(end + 3);
+				line = line.slice(end + textEnd.length);
 				break;
 			}
 			case "xml":
 				break;
-			case "none":
+			case "none": {
+				const value = inAsserts
+					? PREDICATE_VALUE.exec(line.replace(QUOTED, "").split("#")[0])
+					: null;
 				if (REQUEST_LINE.test(line)) {
 					entries.push({ requestLine: index + 1, startLine });
-				} else if (MULTILINE_START.test(line)) {
+					inAsserts = false;
+				} else if (/^\[[A-Za-z]+\]$/.test(trimmed)) {
+					inAsserts = trimmed === "[Asserts]";
+				} else if (trimmed.startsWith(FENCE) || value?.[1] === FENCE) {
 					// Hurl rejects a multiline string that closes on its opening line.
 					body = "multiline";
+				} else if (value) {
+					if (!value[2].includes(";")) body = "bytes";
 				} else if (/^(?:base64|hex),/.test(trimmed)) {
 					if (!trimmed.includes(";")) body = "bytes";
 				} else if (trimmed.startsWith("<")) {
@@ -83,15 +97,19 @@ function scanEntries(
 					openTag = "";
 				}
 				if (body !== "xml") return;
+			}
 		}
-		// In an XML body: CDATA may open here, and the body ends with its root.
-		const cdata = line.lastIndexOf("<![CDATA[");
-		if (cdata !== -1 && line.indexOf("]]>", cdata) === -1) {
-			depth += xmlDepthChange(line.slice(0, cdata));
-			body = "cdata";
+		// In an XML body: a comment or CDATA may open here and run over lines,
+		// and the body ends with its root.
+		const text = `${openTag} ${line}`.replace(XML_IGNORED, "");
+		const open = XML_TEXT_OPEN.exec(text);
+		if (open) {
+			depth += xmlDepthChange(text.slice(0, open.index));
+			openTag = "";
+			textEnd = open[0] === "<!--" ? "-->" : "]]>";
+			body = "xml text";
 			return;
 		}
-		const text = `${openTag} ${line}`;
 		openTag = UNCLOSED_TAG.exec(text)?.[0] ?? "";
 		depth += xmlDepthChange(text.slice(0, text.length - openTag.length));
 		if (depth <= 0 && !openTag) body = "none";

@@ -84,12 +84,15 @@ const filler = fc.record({
 const header = fc.record({
 	above: fc.option(filler, { nil: null }),
 	key,
-	value: fc.constantFrom("1", "```", "a``` b"),
+	// `a == ```` reads like an assert, but a header value never opens a string.
+	value: fc.constantFrom("1", "```", "a``` b", "a == ```"),
 });
 
 /**
- * An assert: a lowercase query and a predicate (`jsonpath "$.id" exists`), or
- * `body ==` with a ``` multiline value that opens after text on its line.
+ * An assert: a lowercase query and a predicate (`jsonpath "$.id" exists`,
+ * with a ``` only inside a quoted string), a ``` multiline value after a
+ * predicate that takes one (`lead`, whose query may quote a `#`), or a
+ * base64 value after a predicate (`bytesOp`) whose chunks run over lines.
  */
 const assertion = fc.record({
 	query: fc.constantFrom(
@@ -98,9 +101,25 @@ const assertion = fc.record({
 		'header "X-Token" exists',
 		'body contains "GET x"',
 		'body contains "```"',
+		'jsonpath "$.a == ```" exists',
+		"status == 200 # or == ```",
 		"multiline",
+		"base64",
+	),
+	lead: fc.constantFrom(
+		"body ==",
+		"body !=",
+		"body contains",
+		"body includes",
+		"body not ==",
+		'header "X#a" ==',
 	),
 	lines: fc.array(textLine, { maxLength: 2 }),
+	bytesOp: fc.constantFrom("==", "!=", "startsWith", "endsWith"),
+	chunks: fc.array(
+		fc.array(fc.constantFrom(...BASE64_CHUNKS), { minLength: 1, maxLength: 3 }),
+		{ minLength: 1, maxLength: 2 },
+	),
 });
 
 /**
@@ -123,6 +142,11 @@ const body = fc.oneof(
 		splitTag: fc.boolean(),
 		child: fc.constantFrom("before", "after"),
 		cdata: fc.constantFrom("none", "own lines", "closes with root"),
+		// A comment over lines may hold markup and a line like a request.
+		comment: fc.boolean(),
+		// A quoted `>` in the root's attributes does not end its tag.
+		attr: fc.constantFrom("", ' a=">"', " a='>'"),
+		selfClosing: fc.boolean(),
 		lines: fc.array(textLine, { maxLength: 3 }),
 	}),
 	fc.record({
@@ -171,6 +195,7 @@ type Key = HurlFile["entries"][number]["headers"][number]["key"];
 type Entry = HurlFile["entries"][number];
 type Body = NonNullable<Entry["body"]>;
 type Filler = HurlFile["prelude"][number];
+type Assertion = NonNullable<Entry["response"]>["asserts"][number];
 
 /** The file's text, its line count as an editor counts lines, and where each request starts. */
 export interface RenderedHurlFile {
@@ -207,9 +232,12 @@ function bodyLines(b: Body, eol: string): string[] {
 					: b.cdata === "closes with root"
 						? ["]]></note>"]
 						: ["</note>"];
+			const prolog = b.prolog ? ['<?xml version="1.0"?>'] : [];
+			if (b.selfClosing) return [...prolog, `<note${b.attr}/>`];
 			return [
-				...(b.prolog ? ['<?xml version="1.0"?>'] : []),
-				...(b.splitTag ? ["<note", '  id="1">'] : ["<note>"]),
+				...prolog,
+				...(b.splitTag ? [`<note${b.attr}`, '  id="1">'] : [`<note${b.attr}>`]),
+				...(b.comment ? ["<!-- <c>", "GET http://x/ <d>", "-->"] : []),
 				...(b.child === "before" ? ["  <b/>"] : []),
 				...content,
 				...(b.child === "after" ? ["  <b/>"] : []),
@@ -227,6 +255,25 @@ function bodyLines(b: Body, eol: string): string[] {
 								chunks.join(" ") + (i === b.lines.length - 1 ? ";" : ""),
 						),
 					];
+	}
+}
+
+function assertLines(a: Assertion, eol: string): string[] {
+	switch (a.query) {
+		case "multiline":
+			return [`${a.lead} \`\`\``, ...a.lines.map(textLineText), "```"];
+		// Hurl 8.1.0 rejects a CR inside base64, so CRLF files keep it on one line.
+		case "base64":
+			return eol === "\r\n"
+				? [`body ${a.bytesOp} base64, ${a.chunks.flat().join(" ")};`]
+				: [
+						`body ${a.bytesOp} base64,`,
+						...a.chunks.map(
+							(c, i) => c.join(" ") + (i === a.chunks.length - 1 ? ";" : ""),
+						),
+					];
+		default:
+			return [a.query];
 	}
 }
 
@@ -262,15 +309,8 @@ export function renderHurlFile(file: HurlFile): RenderedHurlFile {
 			}
 			if (e.response.asserts.length > 0) {
 				lines.push("[Asserts]");
-				for (const a of e.response.asserts) {
-					if (a.query !== "multiline") {
-						lines.push(a.query);
-						continue;
-					}
-					lines.push("body == ```");
-					lines.push(...a.lines.map(textLineText));
-					lines.push("```");
-				}
+				for (const a of e.response.asserts)
+					lines.push(...assertLines(a, file.eol));
 			}
 		}
 		lines.push(...e.after.map(fillerLine));
@@ -386,7 +426,49 @@ export function reachedStates(file: HurlFile): string[] {
 	add("crlf", file.eol === "\r\n" && entries.length > 0);
 	add(
 		"lowercase assert line",
-		asserts.some((a) => a.query !== "multiline"),
+		asserts.some((a) => a.query !== "multiline" && a.query !== "base64"),
+	);
+	add(
+		"fence-like header value",
+		entries.some((e) => e.headers.some((h) => h.value.includes("== ```"))),
+	);
+	add(
+		"fence after another predicate",
+		asserts.some((a) => a.query === "multiline" && a.lead !== "body =="),
+	);
+	add(
+		"quoted # before a fence",
+		asserts.some((a) => a.query === "multiline" && a.lead.includes("#")),
+	);
+	add(
+		"quoted predicate fence",
+		asserts.some(
+			(a) => a.query.startsWith("jsonpath") && a.query.includes(FENCE),
+		),
+	);
+	add(
+		"fence in an assert comment",
+		asserts.some(
+			(a) => a.query.startsWith("status") && a.query.includes(FENCE),
+		),
+	);
+	add(
+		"base64 assert over lines",
+		file.eol === "\n" &&
+			asserts.some((a) => a.query === "base64" && a.chunks.length > 1),
+	);
+	const xml = entries.flatMap((e) => (e.body?.kind === "xml" ? [e.body] : []));
+	add(
+		"xml comment over lines",
+		xml.some((b) => b.comment && !b.selfClosing),
+	);
+	add(
+		"quoted > in xml tag",
+		xml.some((b) => b.attr !== ""),
+	);
+	add(
+		"self-closing xml root",
+		xml.some((b) => b.selfClosing),
 	);
 	add(
 		"method-led line in assert value",
@@ -424,6 +506,15 @@ export const STATES = [
 	"crlf",
 	"lowercase assert line",
 	"method-led line in assert value",
+	"fence-like header value",
+	"fence after another predicate",
+	"quoted # before a fence",
+	"quoted predicate fence",
+	"fence in an assert comment",
+	"base64 assert over lines",
+	"xml comment over lines",
+	"quoted > in xml tag",
+	"self-closing xml root",
 	"fence outside a multiline",
 ];
 
@@ -458,6 +549,29 @@ export const methodKey = {
 	rest: "_ID",
 	spaceBeforeColon: false,
 } as const;
+const assert = (query: Assertion["query"]): Assertion => ({
+	query,
+	lead: "body ==",
+	lines: [],
+	bytesOp: "==",
+	chunks: [["QUJD"]],
+});
+const plainXml = { comment: false, attr: "", selfClosing: false } as const;
+const xmlBody = (change: Partial<Extract<Body, { kind: "xml" }>>): Body => ({
+	kind: "xml",
+	prolog: false,
+	splitTag: false,
+	child: "after",
+	cdata: "none",
+	...plainXml,
+	lines: [],
+	...change,
+});
+const withAssert = (f: HurlFile, a: Assertion): HurlFile =>
+	withFirst(f, (e) => ({
+		...e,
+		response: { status: 200, captures: [], asserts: [a] },
+	}));
 const deleteLine = (): { verb: "DELETE"; text: string }[] => [
 	{ verb: "DELETE", text: "FROM users;" },
 ];
@@ -504,6 +618,92 @@ export const constructed = [
 						value: "1",
 					},
 				],
+			})),
+	},
+	{
+		name: "a == ``` header value",
+		enters: ["fence-like header value", "fence outside a multiline"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				headers: [
+					{
+						above: null,
+						key: { prefix: "", rest: "X-Test", spaceBeforeColon: false },
+						value: "a == ```",
+					},
+				],
+			})),
+	},
+	{
+		name: "body includes ``` assert",
+		enters: [
+			"fence after another predicate",
+			"method-led line in assert value",
+		],
+		build: (f: HurlFile): HurlFile =>
+			withAssert(f, {
+				...assert("multiline"),
+				lead: "body includes",
+				lines: deleteLine(),
+			}),
+	},
+	{
+		name: 'header "X#a" == ``` assert',
+		enters: ["quoted # before a fence", "fence after another predicate"],
+		build: (f: HurlFile): HurlFile =>
+			withAssert(f, {
+				...assert("multiline"),
+				lead: 'header "X#a" ==',
+				lines: deleteLine(),
+			}),
+	},
+	{
+		name: "``` quoted in a jsonpath assert",
+		enters: ["quoted predicate fence", "fence outside a multiline"],
+		build: (f: HurlFile): HurlFile =>
+			withAssert(f, assert('jsonpath "$.a == ```" exists')),
+	},
+	{
+		name: "== ``` in an assert's comment",
+		enters: ["fence in an assert comment", "fence outside a multiline"],
+		build: (f: HurlFile): HurlFile =>
+			withAssert(f, assert("status == 200 # or == ```")),
+	},
+	{
+		name: "body startsWith base64 over lines",
+		enters: ["base64 assert over lines"],
+		build: (f: HurlFile): HurlFile => ({
+			...withAssert(f, {
+				...assert("base64"),
+				bytesOp: "startsWith",
+				chunks: [["QUJD", "REVG"], ["UE9T"]],
+			}),
+			eol: "\n",
+		}),
+	},
+	{
+		name: "XML comment over lines",
+		enters: ["xml comment over lines"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({ ...e, body: xmlBody({ comment: true }) })),
+	},
+	{
+		name: "quoted > in an XML start tag",
+		enters: ["quoted > in xml tag"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				body: xmlBody({ attr: ' a=">"', splitTag: true }),
+			})),
+	},
+	{
+		name: "self-closing XML root with a quoted >",
+		enters: ["self-closing xml root", "quoted > in xml tag"],
+		build: (f: HurlFile): HurlFile =>
+			withFirst(f, (e) => ({
+				...e,
+				body: xmlBody({ attr: " a='>'", selfClosing: true }),
 			})),
 	},
 	{
@@ -605,6 +805,7 @@ export const constructed = [
 					splitTag: true,
 					child: "after",
 					cdata: "none",
+					...plainXml,
 					lines: deleteLine(),
 				},
 			})),
@@ -621,6 +822,7 @@ export const constructed = [
 					splitTag: false,
 					child: "before",
 					cdata: "closes with root",
+					...plainXml,
 					lines: deleteLine(),
 				},
 			})),
@@ -653,7 +855,7 @@ export const constructed = [
 				response: {
 					status: 200,
 					captures: [],
-					asserts: [{ query: 'jsonpath "$.id" exists', lines: [] }],
+					asserts: [assert('jsonpath "$.id" exists')],
 				},
 			})),
 	},
@@ -666,7 +868,7 @@ export const constructed = [
 				response: {
 					status: 200,
 					captures: [],
-					asserts: [{ query: "multiline", lines: deleteLine() }],
+					asserts: [{ ...assert("multiline"), lines: deleteLine() }],
 				},
 			})),
 	},
@@ -697,7 +899,7 @@ export const constructed = [
 				response: {
 					status: 200,
 					captures: [],
-					asserts: [{ query: 'body contains "```"', lines: [] }],
+					asserts: [assert('body contains "```"')],
 				},
 			})),
 	},

@@ -33,11 +33,13 @@ Two parts decide the answer. The request line is a line Hurl reads as
 `method sp url`: a method is any word of capitals (`A`, `QUERY`, even `HTTP`
 when it is followed by a URL), and `sp` may be spaces or tabs. Keys
 (`POST_ID:`, `GETA : 1`), status lines (`HTTP 200`), and lowercase assert
-queries are not request lines. Nor is any line inside a body: a ``` multiline
-string (opened as a body or after `==`, `!=` or `contains`), an XML document
-up to its root's end tag (CDATA and a start tag over two lines included), or
-a base64 body up to its `;`. A ``` anywhere else, as in a comment, a header
-value or a quoted string, is plain text. The entry span starts on the line
+queries are not request lines. Nor is any line inside a body or an assert
+value: a ``` multiline string (opened as a body, or in `[Asserts]` after
+`==`, `!=`, `contains` or `includes`), an XML document up to its root's end
+tag (comments and CDATA over lines, a quoted `>` in a tag, and a start tag
+over two lines included), or a base64 body or assert value (after `==`,
+`!=`, `startsWith` or `endsWith`) up to its `;`. A ``` or `== ```` anywhere
+else, as in a comment, a header value or a quoted string, is plain text. The entry span starts on the line
 after the previous entry's last content line, as Hurl's grammar reads the
 comment and blank lines (`lt*`) before a request as part of it: those above
 request N are in entry N, but a comment followed by a header, a section or
@@ -62,14 +64,16 @@ gets a lens. The no-throw law: any text and any line number give, without
 throwing, `null` or an entry of three numbers.
 
 The histories are files built from Hurl's grammar: comments (some holding
-```) above, between and inside entries, requests with common, one-letter and uncommon methods and `HTTP` first,
-space or tab separators, indented request lines, trailing comments, keys that
-start with a method name, header values with ```, and ```, XML and base64
-bodies whose lines start like a request (a ``` may close after `# x`), `[Captures]`, `[Asserts]` with
-quoted ``` values and a `body == ```` value, CRLF endings, and an optional
-trailing newline. Rendering records each request line and each entry's first line, so the
-model reads
-Hurl's answer from the plan; the model fills each line from the span that
+```) above, between and inside entries, requests with common, one-letter and
+uncommon methods and `HTTP` first, space or tab separators, indented request
+lines, trailing comments, keys that start with a method name, header values
+with ``` or `a == ````, and ```, XML and base64 bodies whose lines start like
+a request (a ``` may close after `# x`; XML with comments over lines, quoted
+`>` in attributes, and a self-closing root), `[Captures]`, and `[Asserts]`
+with ``` in quotes and comments, ``` values after several predicates (one
+after a quoted `#`), and base64 values over lines, CRLF endings, and an
+optional trailing newline. Rendering records each request line and each
+entry's first line, so the model reads Hurl's answer from the plan; the model fills each line from the span that
 holds it, without production's search. `test/oracle-evidence/
 check-histories-with-hurlfmt.ts` checks 3,000 rendered files against Hurl's
 `hurlfmt` (8.1.0): every one parses, with its requests and entry starts on
@@ -78,7 +82,7 @@ error; the check compares each with the model.
 
 Limits: line numbers outside 1 to the last line are checked only by the no-throw law.
 The grammar has no JSON, GraphQL, oneline, hex, or file bodies, no XML
-comments or attributes on one line with text, no sections other than
+DOCTYPE or comments on one line with text, no sections other than
 `[Captures]` and `[Asserts]`, and no templates in keys. In CRLF files base64
 stays on one line, as Hurl 8.1.0 rejects a CR inside it. Environment file
 paths in the lens set law use `/`.

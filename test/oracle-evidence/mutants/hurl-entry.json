@@ -72,35 +72,11 @@
 		"author": "amp"
 	},
 	{
-		"id": "fence-anywhere",
-		"source": "src/hurl-entry.ts",
-		"find": "/^\\s*```|^[^#]*\\s(?:==|!=|contains)\\s+```/;",
-		"replace": "/```/;",
-		"intent": "Any ``` opens a multiline string, as the reviewed code did.",
-		"author": "amp"
-	},
-	{
-		"id": "no-predicate-multiline",
-		"source": "src/hurl-entry.ts",
-		"find": "|^[^#]*\\s(?:==|!=|contains)\\s+```/;",
-		"replace": "/;",
-		"intent": "An assert's `body == ```` value is not a multiline string.",
-		"author": "amp"
-	},
-	{
 		"id": "no-xml-bodies",
 		"source": "src/hurl-entry.ts",
 		"find": "} else if (trimmed.startsWith(\"<\")) {",
 		"replace": "} else if (trimmed.startsWith(\"<<<\")) {",
 		"intent": "XML bodies are not skipped.",
-		"author": "amp"
-	},
-	{
-		"id": "no-cdata",
-		"source": "src/hurl-entry.ts",
-		"find": "const cdata = line.lastIndexOf(\"<![CDATA[\");",
-		"replace": "const cdata = -1;",
-		"intent": "CDATA content in an XML body is not skipped.",
 		"author": "amp"
 	},
 	{
@@ -149,6 +125,110 @@
 		"find": "startLine: entries[index].requestLine",
 		"replace": "startLine: entries[index].startLine",
 		"intent": "startLine reports the first line of the span, not the entry's request line.",
+		"author": "amp"
+	},
+	{
+		"id": "fence-anywhere",
+		"source": "src/hurl-entry.ts",
+		"find": "trimmed.startsWith(FENCE) || value?.[1] === FENCE",
+		"replace": "line.includes(FENCE)",
+		"intent": "A ``` anywhere, as in a header value or comment, opens a multiline string.",
+		"author": "amp"
+	},
+	{
+		"id": "no-predicate-multiline",
+		"source": "src/hurl-entry.ts",
+		"find": "trimmed.startsWith(FENCE) || value?.[1] === FENCE",
+		"replace": "trimmed.startsWith(FENCE)",
+		"intent": "A ``` value after an assert predicate is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "predicates-outside-asserts",
+		"source": "src/hurl-entry.ts",
+		"find": "const value = inAsserts\n\t\t\t\t\t?",
+		"replace": "const value = true\n\t\t\t\t\t?",
+		"intent": "A header value such as `a == ``` ` reads as a predicate value.",
+		"author": "amp"
+	},
+	{
+		"id": "quotes-kept",
+		"source": "src/hurl-entry.ts",
+		"find": "line.replace(QUOTED, \"\").split",
+		"replace": "line.split",
+		"intent": "A ``` or # inside a quoted query string decides the predicate value.",
+		"author": "amp"
+	},
+	{
+		"id": "comment-cut-kept",
+		"source": "src/hurl-entry.ts",
+		"find": ".split(\"#\")[0])",
+		"replace": ".split(\"\\u0000\")[0])",
+		"intent": "A predicate after a # comment still opens a value.",
+		"author": "amp"
+	},
+	{
+		"id": "few-predicates",
+		"source": "src/hurl-entry.ts",
+		"find": "(?:==|!=|contains|includes|startsWith|endsWith)",
+		"replace": "(?:==|!=|contains)",
+		"intent": "A value after includes, startsWith or endsWith is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "no-predicate-bytes",
+		"source": "src/hurl-entry.ts",
+		"find": "} else if (value) {\n\t\t\t\t\tif (!value[2].includes(\";\")) body = \"bytes\";",
+		"replace": "} else if (value) {\n\t\t\t\t\tif (false) body = \"bytes\";",
+		"intent": "A base64 predicate value over lines is not seen.",
+		"author": "amp"
+	},
+	{
+		"id": "predicate-bytes-ignore-same-line-end",
+		"source": "src/hurl-entry.ts",
+		"find": "if (!value[2].includes(\";\")) body",
+		"replace": "if (true) body",
+		"intent": "A one-line base64 predicate value hides the lines after it.",
+		"author": "amp"
+	},
+	{
+		"id": "unquoted-xml-tag",
+		"source": "src/hurl-entry.ts",
+		"find": "(?:[^>\"']|\"[^\"]*\"|'[^']*')*?(\\/?)>/g",
+		"replace": "[^>]*?(\\/?)>/g",
+		"intent": "A quoted > ends an XML tag.",
+		"author": "amp"
+	},
+	{
+		"id": "unquoted-split-tag",
+		"source": "src/hurl-entry.ts",
+		"find": "/<(?:[^>\"']|\"[^\"]*\"|'[^']*')*(?:\"[^\"]*|'[^']*)?$/",
+		"replace": "/<[^>]*$/",
+		"intent": "A quoted > ends a tag that runs over lines.",
+		"author": "amp"
+	},
+	{
+		"id": "no-xml-comment-over-lines",
+		"source": "src/hurl-entry.ts",
+		"find": "/<!--|<!\\[CDATA\\[/",
+		"replace": "/<!\\[CDATA\\[/",
+		"intent": "An XML comment over lines is read as markup.",
+		"author": "amp"
+	},
+	{
+		"id": "no-cdata",
+		"source": "src/hurl-entry.ts",
+		"find": "/<!--|<!\\[CDATA\\[/",
+		"replace": "/<!--/",
+		"intent": "CDATA over lines is read as markup.",
+		"author": "amp"
+	},
+	{
+		"id": "asserts-never-end",
+		"source": "src/hurl-entry.ts",
+		"find": "startLine });\n\t\t\t\t\tinAsserts = false;",
+		"replace": "startLine });\n\t\t\t\t\tinAsserts = inAsserts;",
+		"intent": "A new request does not leave the [Asserts] section.",
 		"author": "amp"
 	}
 ]
