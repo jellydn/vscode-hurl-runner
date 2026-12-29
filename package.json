@@ -208,7 +208,7 @@
 		"@antfu/ni": "30.6.0",
 		"@biomejs/biome": "2.6.9",
 		"@tanstack/oracles": "^0.0.1",
-		"@types/node": "24.19.4",
+		"@types/node": "26.6.12",
 		"@types/vscode": "1.93.0",
 		"@vscode/vsce": "4.1.1",
 		"bumpp": "12.3.0",
