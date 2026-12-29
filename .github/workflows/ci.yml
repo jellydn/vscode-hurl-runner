@@ -60,6 +60,39 @@ jobs:
       - name: Typecheck
         run: nr typecheck
 
+  oracles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 12.25.1
+
+      - name: Set node
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: Setup
+        run: npm i -g @antfu/ni
+
+      - name: Install
+        run: nci
+
+      - name: Oracle lint
+        run: nr lint:oracles
+
+      # oracle-gaps exits 0 whatever it finds, so the job reads its result
+      # lines: every oracle file passes, and the check ends with 0 gaps.
+      - name: Oracle gap check
+        run: |
+          nr test:oracles 2>&1 | tee oracle-gaps.log
+          grep -q '^oracle-gaps: baseline all .* pass$' oracle-gaps.log
+          grep -q '^oracle-gaps: done completed, 0 gaps,' oracle-gaps.log
+
   test:
     runs-on: ${{ matrix.os }}
 
@@ -83,14 +116,15 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
 
-      - name: Setup
-        run: npm i -g @antfu/ni
-
+      # pnpm directly, not a global @antfu/ni: a global install takes the
+      # newest tinyexec, and tinyexec 1.5.0 breaks `nci` on Windows ("The
+      # system cannot find the path specified"). The `prepare` script's `nr`
+      # then comes from the lockfile, which pins tinyexec 1.4.0.
       - name: Install
-        run: nci
+        run: pnpm install --frozen-lockfile
 
       - name: Build
-        run: nr build
+        run: pnpm build
 
       - name: Test
-        run: nr test
+        run: pnpm test

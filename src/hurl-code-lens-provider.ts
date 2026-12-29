@@ -1,11 +1,10 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { HTTP_VERBS } from "./hurl-entry";
+import { findRequestLines } from "./hurl-entry";
 
 export class HurlCodeLensProvider
 	implements vscode.CodeLensProvider, vscode.Disposable
 {
-	private httpVerbs = HTTP_VERBS;
 	private _onDidChangeCodeLenses = new vscode.EventEmitter<void>();
 	readonly onDidChangeCodeLenses = this._onDidChangeCodeLenses.event;
 
@@ -24,15 +23,9 @@ export class HurlCodeLensProvider
 		_token: vscode.CancellationToken,
 	): Promise<vscode.CodeLens[]> {
 		const codeLenses: vscode.CodeLens[] = [];
-		const text = document.getText();
-		const lines = text.split("\n");
-
-		const entryLines: number[] = [];
-		for (let i = 0; i < lines.length; i++) {
-			if (this.httpVerbs.some((verb) => lines[i].trim().startsWith(verb))) {
-				entryLines.push(i);
-			}
-		}
+		const entryLines = findRequestLines(document.getText()).map(
+			(line) => line - 1,
+		);
 
 		const globalEnvFile = this.getGlobalEnvFile();
 		const envLabel = globalEnvFile
@@ -40,12 +33,8 @@ export class HurlCodeLensProvider
 			: "$(file) No Env";
 
 		entryLines.forEach((lineNumber, index) => {
-			const range = new vscode.Range(
-				lineNumber,
-				0,
-				lineNumber,
-				lines[lineNumber].length,
-			);
+			// VS Code shows a lens above its range's start line.
+			const range = new vscode.Range(lineNumber, 0, lineNumber, 0);
 
 			// Run this entry
 			codeLenses.push(
