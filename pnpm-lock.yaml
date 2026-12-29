@@ -192,7 +192,7 @@ importers:
         specifier: 2.6.9
         version: 2.6.9
       '@tanstack/oracles':
-        specifier: ^0.0.1
+        specifier: 0.0.1
         version: 0.0.1(fast-check@4.11.0)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
       '@types/node':
         specifier: 24.19.4
@@ -210,7 +210,7 @@ importers:
         specifier: 4.8.0
         version: 4.8.0
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
       pnpm:
         specifier: 12.25.1
