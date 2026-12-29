@@ -213,7 +213,7 @@
 		"@vscode/vsce": "4.1.1",
 		"bumpp": "12.3.0",
 		"esno": "4.8.0",
-		"fast-check": "^4.11.0",
+		"fast-check": "^5.0.0",
 		"pnpm": "12.25.1",
 		"reactive-vscode": "1.0.2",
 		"tsup": "9.0.0",
