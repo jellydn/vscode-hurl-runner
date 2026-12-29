@@ -193,7 +193,7 @@ importers:
         version: 2.6.9
       '@tanstack/oracles':
         specifier: ^0.0.1
-        version: 0.0.1(fast-check@4.11.0)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
+        version: 0.0.1(fast-check@5.0.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
       '@types/node':
         specifier: 24.19.4
         version: 24.19.4
@@ -210,8 +210,8 @@ importers:
         specifier: 4.8.0
         version: 4.8.0
       fast-check:
-        specifier: ^4.11.0
-        version: 4.11.0
+        specifier: ^5.0.0
+        version: 5.0.1
       pnpm:
         specifier: 12.25.1
         version: 12.25.1
@@ -1365,9 +1365,9 @@ packages:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
 
-  fast-check@4.11.0:
-    resolution: {integrity: sha512-V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==}
-    engines: {node: '>=12.17.0'}
+  fast-check@5.0.1:
+    resolution: {integrity: sha512-QhqzI5HwDBlYie0+RelgFvb/M8vadSaq23nAGsVU8KDYrVAog+2xMJ7OOLLhQEsCR4hjQ+UMSNMXaBBnKjZ7fA==}
+    engines: {node: '>=22.12.0'}
 
   fdir@6.5.0:
     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
@@ -2504,9 +2504,9 @@ snapshots:
 
   '@secretlint/types@10.2.2': {}
 
-  '@tanstack/oracles@0.0.1(fast-check@4.11.0)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))':
+  '@tanstack/oracles@0.0.1(fast-check@5.0.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))':
     dependencies:
-      fast-check: 4.11.0
+      fast-check: 5.0.1
       typescript-for-tanstack-oracles: typescript@5.9.3
       vitest: 5.1.2(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
@@ -2838,7 +2838,7 @@ snapshots:
 
   expect-type@1.4.0: {}
 
-  fast-check@4.11.0:
+  fast-check@5.0.1:
     dependencies:
       pure-rand: 8.4.2
 
